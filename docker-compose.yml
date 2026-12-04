@@ -11,6 +11,8 @@ services:
       - ENDPOINT_WS=${ENDPOINT_WS}
     ports:
       - 8000:8000
+    expose:
+      - "55355/udp"
     devices:
       - /dev/video1
     device_cgroup_rules:

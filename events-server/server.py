@@ -3,6 +3,7 @@ import os
 import asyncio
 import websockets
 import json
+import socket
 
 # Mapeo entre teclas y botones del gamepad virtual
 KEY_MAPPING = {
@@ -38,8 +39,12 @@ ui = UInput(events=capabilities,
             bustype=e.BUS_USB)
 
 ui1 = UInput(events=capabilities,
-            name="VirtualGamepad1",
-            bustype=e.BUS_USB)
+             name="VirtualGamepad1",
+             bustype=e.BUS_USB)
+
+def reset_game():
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as command_socket:
+        command_socket.sendto(b"RESET", ("retroarch", 55355))
 
 # Variables para llevar el registro de teclas presionadas
 pressed_keys_player0 = set()
@@ -54,6 +59,10 @@ async def handler(websocket):
             key = data.get("key")
             player = data.get("player")
             event = data.get("event")
+
+            if event == "reset":
+                reset_game()
+                continue
 
             if key in pressed_keys_player0 and event == 'keydown' and player == '0':
                 continue  # Evita repetir si ya está presionado
@@ -71,7 +80,7 @@ async def handler(websocket):
                     ui.syn()
 
             elif event == "keyup" and player == '0':
-                pressed_keys_player0.remove(key)
+                pressed_keys_player0.discard(key)
                 print("player 0 Soltando tecla "+key)
                 if key in KEY_MAPPING:
                     code = KEY_MAPPING[key]
@@ -90,7 +99,7 @@ async def handler(websocket):
                     ui1.syn()
 
             elif event == "keyup" and player == '1':
-                pressed_keys_player1.remove(key)
+                pressed_keys_player1.discard(key)
                 print("player 1 Soltando tecla "+key)
                 if key in KEY_MAPPING:
                     code = KEY_MAPPING[key]

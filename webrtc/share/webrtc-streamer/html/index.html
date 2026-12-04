@@ -3,12 +3,41 @@
 <script src="libs/adapter.min.js" ></script>
 <script src="webrtcstreamer.js" ></script>
 <script src="env.js"></script>
+<style>
+	body {
+		margin: 0;
+		min-height: 100vh;
+		display: flex;
+		flex-direction: column;
+		justify-content: center;
+		align-items: center;
+		background: #111;
+	}
+
+	#video {
+		display: block;
+		width: min(1280px, 100vw);
+		height: auto;
+		aspect-ratio: 16 / 9;
+		object-fit: contain;
+		background: #000;
+	}
+
+	.controls {
+		display: flex;
+		gap: 8px;
+		margin-top: 12px;
+	}
+</style>
 </head>
 <body> 
-	<center>
-		<video id="video" playsinline> </video>
-		<button id="btn_game_reset">Reset</button>
-	</center>
+	<div class="game-container">
+		<video id="video" autoplay muted playsinline> </video>
+		<div class="controls">
+			<button id="btn_sound">Activar sonido</button>
+			<button id="btn_game_reset">Reset</button>
+		</div>
+	</div>
 
 
 	<script>        
@@ -20,26 +49,90 @@
 		}
 		window.onbeforeunload = function() { webRtcServer.disconnect(); }
 
-		const ws = new WebSocket(`ws://${ENV.ENDPOINT_WS}:8090`);
+		const wsProtocol = location.protocol === "https:" ? "wss" : "ws";
+		const ws = new WebSocket(`${wsProtocol}://${location.hostname}:8090`);
 		
 		const urlParams = new URLSearchParams(window.location.search);
-		const player  = urlParams.get('player');
+		const player  = urlParams.get('player') || '0';
+		const buttonKeys = ['a', 's', 'Shift', 'Enter'];
+		const axisKeys = ['ArrowRight', 'ArrowDown', 'ArrowLeft', 'ArrowUp'];
+		const gamepadState = new Map();
+
+		function sendInput(event, key) {
+			if (ws.readyState === WebSocket.OPEN) {
+				ws.send(JSON.stringify({ event, player, key }));
+			}
+		}
 
 		document.addEventListener('keydown', (e) => {
-			ws.send(JSON.stringify({ event: 'keydown', player: player ,  key: e.key }));
+			sendInput('keydown', e.key);
 			console.log(`player id: ${player}`);
 			console.log(`Tecla presionada: ${e.key}`);
 		});
 	
 		document.addEventListener('keyup', (e) => {
-			ws.send(JSON.stringify({ event: 'keyup', player: player ,  key: e.key }));
+			sendInput('keyup', e.key);
 			console.log(`player id: ${player}`);
 			console.log(`Tecla liberada: ${e.key}`);
 		});
 
+		function pollGamepads() {
+			for (const gamepad of navigator.getGamepads()) {
+				if (!gamepad) continue;
+				const previous = gamepadState.get(gamepad.index) || [];
+				const current = [];
+
+				gamepad.buttons.forEach((button, index) => {
+					const key = buttonKeys[index];
+					if (!key) return;
+					const pressed = button.pressed;
+					current[index] = pressed;
+					if (pressed !== Boolean(previous[index])) {
+						sendInput(pressed ? 'keydown' : 'keyup', key);
+					}
+				});
+
+				for (let axis = 0; axis < 2; axis++) {
+					const value = gamepad.axes[axis] || 0;
+					const positive = value > 0.5;
+					const negative = value < -0.5;
+					const positiveKey = axisKeys[axis];
+					const negativeKey = axisKeys[(axis + 2) % 4];
+					const oldPositive = Boolean(previous[`axis-${axis}-positive`]);
+					const oldNegative = Boolean(previous[`axis-${axis}-negative`]);
+
+					if (positive !== oldPositive) sendInput(positive ? 'keydown' : 'keyup', positiveKey);
+					if (negative !== oldNegative) sendInput(negative ? 'keydown' : 'keyup', negativeKey);
+					current[`axis-${axis}-positive`] = positive;
+					current[`axis-${axis}-negative`] = negative;
+				}
+
+				gamepadState.set(gamepad.index, current);
+			}
+			requestAnimationFrame(pollGamepads);
+		}
+
+		window.addEventListener('gamepadconnected', pollGamepads);
+		pollGamepads();
+
 		const boton = document.getElementById('btn_game_reset');
 		boton.addEventListener("click", (e) => {
-			console.log(`no habilitado`);
+			if (ws.readyState === WebSocket.OPEN) {
+				ws.send(JSON.stringify({ event: 'reset', player }));
+			}
+		});
+
+		const soundButton = document.getElementById('btn_sound');
+		soundButton.addEventListener("click", async () => {
+			const video = document.getElementById('video');
+			video.muted = false;
+			try {
+				await video.play();
+				soundButton.textContent = "Sonido activo";
+				soundButton.disabled = true;
+			} catch (error) {
+				console.error("No se pudo activar el sonido:", error);
+			}
 		});
 
 
